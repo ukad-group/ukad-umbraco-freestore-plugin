@@ -34,7 +34,7 @@ designed for easy integration with Umbraco, Optimizely, and other CMS platforms.
 
 ### Prerequisites
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
-- [Node.js 18+](https://nodejs.org/)
+- [Node.js 20.19+ or 22.12+](https://nodejs.org/)
 
 ### 1. Start the API Backend
 ```bash
