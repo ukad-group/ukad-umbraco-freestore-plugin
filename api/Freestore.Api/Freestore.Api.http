@@ -1,0 +1,6 @@
+@FreestoreApi_HostAddress = http://localhost:5180
+
+GET {{FreestoreApi_HostAddress}}/api/v1/products
+Accept: application/json
+
+###

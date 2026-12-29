@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- Package Info. The add-on has its own version and is released on its own (tag umbraco-azureblob-v<version>),
+         only when its code changes: a Ukad.Freestore release does not need a new add-on. -->
+    <PackageId>Ukad.Freestore.AzureBlob</PackageId>
+    <Version>1.0.0</Version>
+    <Title>Freestore for Umbraco: Azure Blob Storage photos</Title>
+    <Authors>UKAD</Authors>
+    <Copyright>Copyright (c) UKAD 2026</Copyright>
+    <PackageReleaseNotes>First stable release: Azure Blob Storage as a photo provider for Ukad.Freestore, so product editors can browse a blob container and upload product photos to it. Works with Ukad.Freestore 1.x from 1.0.0. From now on the add-on has its own version numbers and is released only when it changes.</PackageReleaseNotes>
+    <Description>Adds Azure Blob Storage as a photo provider to Freestore for Umbraco (Ukad.Freestore): product editors can browse a blob container and upload product photos to it. Install it next to Ukad.Freestore; sites that keep photos in the media library don't need it.</Description>
+    <PackageTags>umbraco;ecommerce;freestore;azure;blob-storage</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ukad-group/ukad-umbraco-freestore-plugin</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ukad-group/ukad-umbraco-freestore-plugin</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Built against the core in this repository, so a core change that breaks the add-on fails the build -->
+    <ProjectReference Include="..\Ukad.Freestore\Ukad.Freestore.csproj" />
+    <!-- The reason this package exists: Ukad.Freestore itself must not depend on the Azure SDK. -->
+    <PackageReference Include="Azure.Storage.Blobs" Version="12.29.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- As in Ukad.Freestore (see its csproj): the packages the shared framework provides come from it. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\Ukad.Freestore\icon.png" Link="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+  <!-- The package depends on Ukad.Freestore [the core this was built against, its next major). NuGet turns a project
+       reference into "this version or later" and has no setting for an upper bound, so the range is set here, just
+       after NuGet has read the core's version. The lower bound must be the build's own core: the add-on's assembly
+       references that core assembly version, and .NET loads only that version or a newer one. The upper bound holds
+       because Ukad.Freestore keeps IPhotoStorageProvider compatible within a major. CI checks the packed range. -->
+  <Target Name="UseCoreVersionRange" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(Filename)' == 'Ukad.Freestore'">
+        <ProjectVersion>[%(ProjectVersion), $([MSBuild]::Add($([System.String]::Copy('%(ProjectVersion)').Split('.')[0]), 1)).0.0)</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
+</Project>

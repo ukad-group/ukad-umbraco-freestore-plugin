@@ -1,0 +1,249 @@
+name: CI Umbraco
+
+# Build, test and pack the Umbraco plugin, then install the package into a brand-new
+# Umbraco site and check it works there (smoke test). No deploy.
+#
+# Release (F34): a tag runs all of the above and then pushes one package from the `nupkg` artifact this run built to
+# nuget.org: umbraco-v<version> (e.g. umbraco-v1.0.1) pushes Ukad.Freestore, umbraco-azureblob-v<version> pushes the
+# Ukad.Freestore.AzureBlob add-on, which has its own version and is released only when it changes. The tag must name
+# that package's <Version> and point at a commit on main. A published version can't be deleted (only unlisted) and
+# can't be changed, so nothing is pushed unless every job passes. Setup (nuget.org Trusted Publishing policy naming this
+# file, the `nuget` environment and its NUGET_USER secret): umbraco/AGENTS.md, "Releasing to NuGet".
+
+on:
+  push:
+    branches: [main]
+    tags: ["umbraco-v*", "umbraco-azureblob-v*"] # GitHub does not apply the paths filter to tag pushes
+    paths:
+      - "umbraco/**"
+      - ".github/workflows/ci-umbraco.yml"
+  pull_request:
+    paths:
+      - "umbraco/**"
+      - ".github/workflows/ci-umbraco.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-umbraco-${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a release halfway through its pushes
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore umbraco/Ukad.Freestore.sln
+
+      - name: Build
+        run: dotnet build umbraco/Ukad.Freestore.sln --configuration Release --no-restore
+
+      - name: Test
+        run: >-
+          dotnet test umbraco/plugin/Ukad.Freestore.Tests/Ukad.Freestore.Tests.csproj
+          --configuration Release
+          --no-build
+          --verbosity normal
+
+      # `dotnet list package --vulnerable` exits 0 even when it finds something,
+      # so the step fails on its output.
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list umbraco/Ukad.Freestore.sln package --vulnerable --include-transitive 2>&1 | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then
+            echo "::error::Vulnerable NuGet packages found, see the log above."
+            exit 1
+          fi
+
+      # Ukad.Freestore and its optional add-on Ukad.Freestore.AzureBlob. Both are packed on every run, so the add-on is
+      # always checked against the core in this commit; a release tag then pushes only the package it names.
+      - name: Pack
+        run: |
+          for project in Ukad.Freestore Ukad.Freestore.AzureBlob; do
+            dotnet pack "umbraco/plugin/$project/$project.csproj" \
+              --configuration Release --no-build --output "${{ runner.temp }}/nupkg"
+          done
+
+      # Guards F27: the generated schema files must stay out of the package; F25: the readme must be in it;
+      # the icon (Marketplace shows it, and a published version can't be given another one); and that
+      # Ukad.Freestore does not depend on the Azure SDK, which only the add-on may bring.
+      - name: Check package contents
+        run: |
+          cd "${{ runner.temp }}/nupkg"
+          core="$(ls Ukad.Freestore.[0-9]*.nupkg | grep -v '\.symbols\.')"
+          addon="$(ls Ukad.Freestore.AzureBlob.[0-9]*.nupkg | grep -v '\.symbols\.')"
+          for pkg in "$core" "$addon"; do
+            echo "== $pkg"
+            unzip -Z1 "$pkg" | tee "$pkg.contents"
+            unzip -p "$pkg" '*.nuspec' > "$pkg.nuspec"
+            grep -qx "README.md" "$pkg.contents" || { echo "::error::README.md is missing from $pkg"; exit 1; }
+            grep -qx "icon.png" "$pkg.contents" || { echo "::error::icon.png is missing from $pkg"; exit 1; }
+          done
+          if grep -E '(^|/)(appsettings-schema(\.[^/]*)?|umbraco-package-schema)\.json$' "$core.contents"; then
+            echo "::error::Generated schema files must not be packed"
+            exit 1
+          fi
+          if grep -iE '<dependency id="Azure\.' "$core.nuspec"; then
+            echo "::error::Ukad.Freestore must not depend on the Azure SDK; it belongs in Ukad.Freestore.AzureBlob"
+            exit 1
+          fi
+          # The add-on accepts the core it was built with, up to that core's next major (its UseCoreVersionRange target)
+          version="${core#Ukad.Freestore.}"; version="${version%.nupkg}"
+          range="[$version, $(( ${version%%.*} + 1 )).0.0)"
+          grep -qF "<dependency id=\"Ukad.Freestore\" version=\"$range\"" "$addon.nuspec" \
+            || { echo "::error::$addon must depend on Ukad.Freestore $range"; grep '<dependency' "$addon.nuspec"; exit 1; }
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: ${{ runner.temp }}/nupkg/*.nupkg
+          retention-days: 7
+
+  # F34: the packed .nupkg, not a project reference, in a site made from Umbraco's own template.
+  # What it checks is listed at the top of the script. Run twice: Ukad.Freestore alone (no photo provider,
+  # no Azure SDK in the site) and with the Ukad.Freestore.AzureBlob add-on (its provider is registered).
+  package-smoke-test:
+    needs: plugin
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        add-on: ["0", "1"]
+    name: package-smoke-test (${{ matrix.add-on == '1' && 'with AzureBlob add-on' || 'core only' }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: ${{ runner.temp }}/nupkg
+
+      - name: Install into a new Umbraco site and check it
+        env:
+          SMOKE_ADD_ON: ${{ matrix.add-on }}
+        run: umbraco/scripts/smoke-test-package.sh "${{ runner.temp }}/nupkg" "${{ runner.temp }}/smoke"
+
+      - name: Upload site log
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-test-logs-${{ matrix.add-on == '1' && 'add-on' || 'core' }}
+          path: ${{ runner.temp }}/smoke/*.log
+          retention-days: 7
+
+  # Release only, from here on.
+  check-release:
+    if: startsWith(github.ref, 'refs/tags/umbraco-v') || startsWith(github.ref, 'refs/tags/umbraco-azureblob-v')
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.version.outputs.package }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all branches, to tell whether the tagged commit is on main
+
+      # PackageVersionTests (in the plugin job) keeps umbraco-package.json equal to the core's csproj
+      - name: Tag must name the package's version
+        id: version
+        run: |
+          case "$GITHUB_REF_NAME" in
+            umbraco-azureblob-v*) package=Ukad.Freestore.AzureBlob; version="${GITHUB_REF_NAME#umbraco-azureblob-v}" ;;
+            umbraco-v*)           package=Ukad.Freestore;           version="${GITHUB_REF_NAME#umbraco-v}" ;;
+            *) echo "::error::$GITHUB_REF_NAME is not a release tag"; exit 1 ;;
+          esac
+          file="umbraco/plugin/$package/$package.csproj"
+          declared="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$file" | head -n 1)"
+          if [ "$declared" != "$version" ]; then
+            echo "::error file=$file::Tag $GITHUB_REF_NAME is version $version, but $file declares <Version>$declared</Version>"
+            exit 1
+          fi
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The add-on needs at least the core it is built with (this commit's), so that core must already be on nuget.org,
+      # or the add-on would be released needing a core nobody can install. And a stable add-on must not need a
+      # prerelease core (NuGet's NU5104).
+      - name: Add-on's core must be released
+        if: steps.version.outputs.package == 'Ukad.Freestore.AzureBlob'
+        env:
+          ADDON_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          core="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' umbraco/plugin/Ukad.Freestore/Ukad.Freestore.csproj | head -n 1)"
+          published="$(curl -fsS https://api.nuget.org/v3-flatcontainer/ukad.freestore/index.json)"
+          if ! grep -qiF "\"$core\"" <<< "$published"; then
+            echo "::error::The add-on is built with Ukad.Freestore $core and needs it or later, but $core is not on nuget.org. Release the core first."
+            exit 1
+          fi
+          if [[ "$ADDON_VERSION" != *-* && "$core" == *-* ]]; then
+            echo "::error::Stable add-on $ADDON_VERSION would need prerelease Ukad.Freestore $core. Release a stable core first."
+            exit 1
+          fi
+
+      - name: Tagged commit must be on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at $(git rev-parse HEAD), which is not on main. Merge first, then tag main."
+            exit 1
+          fi
+
+  publish:
+    name: Push to nuget.org
+    if: startsWith(github.ref, 'refs/tags/umbraco-v') || startsWith(github.ref, 'refs/tags/umbraco-azureblob-v')
+    needs: [check-release, plugin, package-smoke-test]
+    runs-on: ubuntu-latest
+    # Settings -> Environments -> nuget: add required reviewers there to approve each push by hand. The nuget.org
+    # Trusted Publishing policy names this environment, so no other job of this workflow can get a key.
+    environment: nuget
+    permissions:
+      id-token: write # Trusted Publishing: GitHub's OIDC token is exchanged for a nuget.org key valid for one hour
+    steps:
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: ${{ runner.temp }}/nupkg
+
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }} # the nuget.org profile name, not an email address
+
+      # Only the package the tag names. --skip-duplicate lets a rerun finish a release whose push already went through.
+      - name: Push
+        working-directory: ${{ runner.temp }}/nupkg
+        env:
+          PACKAGE: ${{ needs.check-release.outputs.package }}
+          VERSION: ${{ needs.check-release.outputs.version }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "$PACKAGE.$VERSION.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate

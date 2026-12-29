@@ -1,0 +1,553 @@
+using Ukad.Freestore.Models;
+using Ukad.Freestore.Security;
+using Ukad.Freestore.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Umbraco.Cms.Api.Common.Attributes;
+using Umbraco.Cms.Api.Management.Controllers;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Security;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Web.Common.Authorization;
+
+namespace Ukad.Freestore.Controllers;
+
+/// <summary>
+/// API controller for category picker property editor
+/// </summary>
+[ApiController]
+[MapToApi("freestore")]
+[Route("umbraco/management/api/freestore")]
+[Authorize(Policy = AuthorizationPolicies.BackOfficeAccess)]
+public class CategoryPickerApiController : ManagementApiControllerBase
+{
+    private readonly ICommerceApiClient _apiClient;
+    private readonly IContentService _contentService;
+    private readonly ICommerceSettingsService _settingsService;
+    private readonly IBackOfficeSecurityAccessor _backOfficeSecurityAccessor;
+
+    public CategoryPickerApiController(
+        ICommerceApiClient apiClient,
+        IContentService contentService,
+        ICommerceSettingsService settingsService,
+        IBackOfficeSecurityAccessor backOfficeSecurityAccessor)
+    {
+        _apiClient = apiClient;
+        _contentService = contentService;
+        _settingsService = settingsService;
+        _backOfficeSecurityAccessor = backOfficeSecurityAccessor;
+    }
+
+    /// <summary>
+    /// Who a product change is recorded against: the signed-in backoffice user (email, else username, else name).
+    /// Taken from the session, never from the request, because whatever a client sends as the author is only
+    /// a claim. Falls back to "system" when no user resolves.
+    /// </summary>
+    private string CurrentAuthor()
+    {
+        var user = _backOfficeSecurityAccessor.BackOfficeSecurity?.CurrentUser;
+
+        foreach (var candidate in new[] { user?.Email, user?.Username, user?.Name })
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return "system";
+    }
+
+    /// <summary>
+    /// Gets all categories from the Freestore API as a hierarchical tree
+    /// </summary>
+    [HttpGet("categories")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(List<Category>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetCategories([FromQuery] string? marketId = null)
+    {
+        var flatCategories = await _apiClient.GetCategoriesAsync(marketId);
+
+        // Build hierarchical tree structure
+        var categoryTree = BuildCategoryTree(flatCategories);
+
+        return Ok(categoryTree);
+    }
+
+    /// <summary>
+    /// Converts flat category list to hierarchical tree structure
+    /// </summary>
+    private List<Category> BuildCategoryTree(List<Category> flatCategories)
+    {
+        // Clear children collections to avoid accumulation from cached objects
+        foreach (var category in flatCategories)
+        {
+            category.Children.Clear();
+        }
+
+        var lookup = flatCategories.ToDictionary(c => c.Id);
+        var rootCategories = new List<Category>();
+
+        foreach (var category in flatCategories)
+        {
+            if (string.IsNullOrEmpty(category.ParentId))
+            {
+                // Root level category
+                rootCategories.Add(category);
+            }
+            else if (lookup.TryGetValue(category.ParentId, out var parent))
+            {
+                // Add to parent's children
+                parent.Children.Add(category);
+            }
+        }
+
+        return rootCategories.OrderBy(c => c.DisplayOrder).ToList();
+    }
+
+    // NOTE: GET "attributes" / "attribute-presets" are served by CommerceAdminApiController
+    // (same freestore route group). Do NOT redeclare them here — duplicate routes cause an
+    // AmbiguousMatchException (500) on every GET. The workspace view calls the same URLs.
+
+    /// <summary>
+    /// Gets a specific category by ID
+    /// </summary>
+    [HttpGet("categories/{id}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(Category), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetCategory(string id)
+    {
+        var category = await _apiClient.GetCategoryAsync(id);
+
+        if (category == null)
+        {
+            return NotFound();
+        }
+
+        return Ok(category);
+    }
+
+    /// <summary>
+    /// Creates a new category (for the category picker's inline "create" popup).
+    /// </summary>
+    [HttpPost("categories")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(Category), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CreateCategory([FromBody] CreateCategoryRequest request)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest("Category name is required");
+
+        var category = new Category
+        {
+            Name = request.Name,
+            ParentId = string.IsNullOrWhiteSpace(request.ParentId) ? null : request.ParentId,
+        };
+
+        var created = await _apiClient.CreateCategoryAsync(category, request.MarketId);
+        if (created == null)
+            return StatusCode(StatusCodes.Status500InternalServerError,
+                "Failed to create category. Check that the Freestore API is running.");
+
+        return StatusCode(StatusCodes.Status201Created, created);
+    }
+
+    /// <summary>
+    /// Gets products for a specific category (for workspace view)
+    /// </summary>
+    [HttpGet("products/{categoryId}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(ProductListResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProductsForCategory(
+        string categoryId,
+        [FromQuery] string? marketId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 100,
+        [FromQuery] string? search = null)
+    {
+        // Server-side paginated + name/SKU search (returns the true total across all pages).
+        // Default pageSize=100 preserves the products workspace view's existing behavior;
+        // the category-filtered product picker passes its own page/pageSize/search.
+        var result = await _apiClient.GetCategoryProductsPagedAsync(categoryId, page, pageSize, search, marketId);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Updates a product (creates new version)
+    /// </summary>
+    [HttpPut("products/{id}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(Product), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateProduct(string id, [FromBody] UpdateProductRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return BadRequest("Product ID is required");
+        }
+
+        if (request?.Product == null)
+        {
+            return BadRequest("Product data is required");
+        }
+
+        // Basic validation
+        if (string.IsNullOrWhiteSpace(request.Product.Name))
+        {
+            return BadRequest("Product name is required");
+        }
+
+        // For products with variants, skip master product price/stock validation
+        if (!request.Product.HasVariants)
+        {
+            if (request.Product.Price == null || request.Product.Price < 0)
+            {
+                return BadRequest("Valid price is required");
+            }
+
+            if (request.Product.StockQuantity == null || request.Product.StockQuantity < 0)
+            {
+                return BadRequest("Stock quantity must be 0 or greater");
+            }
+        }
+        else
+        {
+            // Validate variants if product has them
+            if (request.Product.Variants != null && request.Product.Variants.Any())
+            {
+                foreach (var variant in request.Product.Variants)
+                {
+                    if (variant.Price < 0)
+                    {
+                        return BadRequest($"Variant {variant.Sku}: Valid price is required");
+                    }
+
+                    if (variant.StockQuantity < 0)
+                    {
+                        return BadRequest($"Variant {variant.Sku}: Stock quantity must be 0 or greater");
+                    }
+                }
+            }
+        }
+
+        // The new version's author is the signed-in user, not whatever the body says
+        var author = CurrentAuthor();
+        request.Product.VersionCreatedBy = author;
+
+        var (updated, error) = await _apiClient.UpdateProductAsync(id, request.Product, author, request.ChangeNotes);
+
+        if (updated == null)
+        {
+            return BadRequest(error ?? $"Product {id} could not be updated");
+        }
+
+        return Ok(updated);
+    }
+
+    /// <summary>
+    /// Deletes a product permanently (POST action avoids HTTP method routing issues)
+    /// </summary>
+    [HttpPost("products/{id}/delete")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> DeleteProduct(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            return BadRequest("Product ID is required");
+
+        var (success, error) = await _apiClient.DeleteProductAsync(id);
+        if (!success)
+            return BadRequest(error ?? $"Failed to delete product {id}. Check that the Freestore API is running.");
+
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Gets products for a node by resolving the parent node's categoryId server-side (for product
+    /// picker property editor). Takes the node's own key rather than trusting the client-side
+    /// UmbDocumentWorkspaceContext.parentUnique, which is unreliable (umbraco/Umbraco-CMS#19213).
+    /// A node that is still being created does not exist yet: the picker uses
+    /// <see cref="GetProductsForParent"/> for it.
+    /// </summary>
+    [HttpGet("products-for-node/{nodeKey}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(ProductListResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProductsForNode(Guid nodeKey)
+    {
+        var content = _contentService.GetById(nodeKey);
+        if (content == null) return NotFound("Node not found");
+
+        var parent = _contentService.GetParent(content);
+        if (parent == null) return BadRequest("Node has no parent");
+
+        return await GetProductsForCategoryNode(parent);
+    }
+
+    /// <summary>
+    /// Same list as <see cref="GetProductsForNode"/>, for a page that is being created and so has no
+    /// key on the server yet (F22). The picker reads the parent's key from the create URL
+    /// (<c>/document/create/parent/document/{parentKey}/...</c>) and sends it here, so a new product
+    /// page lists its category's products without being saved first.
+    /// </summary>
+    [HttpGet("products-for-parent/{parentKey}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(ProductListResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProductsForParent(Guid parentKey)
+    {
+        var parent = _contentService.GetById(parentKey);
+        if (parent == null) return NotFound("Parent node not found");
+
+        return await GetProductsForCategoryNode(parent);
+    }
+
+    /// <summary>
+    /// The list for the category set on <paramref name="parent"/> (or nearest ancestor that has one),
+    /// shared by the saved-node and the new-node endpoints so both always answer the same.
+    /// </summary>
+    private async Task<IActionResult> GetProductsForCategoryNode(IContent parent)
+    {
+        var settings = await _settingsService.GetSettingsAsync();
+        var categoryIdPropertyAlias = settings?.CategoryIdPropertyAlias ?? "categoryId";
+        var storeIdPropertyAlias = settings?.StoreIdPropertyAlias ?? "storeId";
+
+        // Walk parent-then-ancestors for the nearest categoryId, so option nodes nested under a
+        // folder inherit the category set higher up (e.g. on the "Trailer options" root) instead of
+        // requiring it on every immediate parent.
+        var categoryId = GetValueWithAncestorFallback(parent, categoryIdPropertyAlias);
+        if (string.IsNullOrEmpty(categoryId))
+            return BadRequest($"Parent node has no {categoryIdPropertyAlias} property");
+
+        // Sibling store/market picker on the category node, falling back up the ancestor chain -
+        // same lookup category-picker.js and products-workspace-view.js use via effective-store -
+        // so the picker loads from whichever market the category (or one of its ancestors) belongs
+        // to, instead of silently falling back to the global default market.
+        var marketId = GetValueWithAncestorFallback(parent, storeIdPropertyAlias);
+
+        var result = await _apiClient.GetProductsAsync(categoryId, page: 1, pageSize: 100, marketId);
+        // Return the resolved categoryId/marketId alongside the products so the picker can send
+        // them back verbatim when creating a product — avoids re-resolving from the node key at
+        // create time (which drifts: ctx.unique is unreliable, umbraco/Umbraco-CMS#19213) and
+        // guarantees a created product lands in exactly the category/market the list came from.
+        return Ok(new { categoryId, marketId, products = result.Products, totalCount = result.TotalCount });
+    }
+
+    /// <summary>
+    /// Resolves the effective store/market for a node by walking up to the nearest ancestor
+    /// (or itself) with a non-empty storeId. Lets backoffice pickers (category-picker.js,
+    /// products-workspace-view.js) on a node with no store of its own inherit whichever
+    /// ancestor - e.g. the shop root - has one set.
+    /// </summary>
+    [HttpGet("nodes/{nodeKey}/effective-store")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(EffectiveStoreDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetEffectiveStore(Guid nodeKey)
+    {
+        var content = _contentService.GetById(nodeKey);
+        if (content == null) return NotFound("Node not found");
+
+        var settings = await _settingsService.GetSettingsAsync();
+        var storeIdPropertyAlias = settings?.StoreIdPropertyAlias ?? "storeId";
+
+        return Ok(new EffectiveStoreDto { StoreId = GetValueWithAncestorFallback(content, storeIdPropertyAlias) });
+    }
+
+    /// <summary>
+    /// Walks self-then-ancestors for the first non-empty value of the given alias - lets a
+    /// single storeId set higher in the tree (e.g. on the shop root) scope every descendant
+    /// category/product instead of requiring it on every node.
+    /// </summary>
+    private string? GetValueWithAncestorFallback(IContent? content, string alias)
+    {
+        while (content != null)
+        {
+            var value = GetValueAnyCulture(content, alias);
+            if (!string.IsNullOrEmpty(value)) return value;
+            content = _contentService.GetParent(content);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads a property value regardless of whether the content type has culture variance
+    /// turned on - it varies inconsistently across content types (e.g. trailerCategoryPage
+    /// is variant, accessoriesCategoryPage is invariant), and GetValue(alias) alone only
+    /// checks the invariant slot, silently missing variant values.
+    /// </summary>
+    private static string? GetValueAnyCulture(IContent content, string alias)
+    {
+        if (!content.Properties.Contains(alias)) return null;
+
+        var property = content.Properties[alias];
+
+        foreach (var propertyValue in property.Values)
+        {
+            if (propertyValue.EditedValue is string { Length: > 0 } value)
+                return value;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Gets a single product by ID (for product page workspace view)
+    /// </summary>
+    [HttpGet("product/{productId}")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(Product), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProduct(string productId)
+    {
+        // The workspace edits drafts and inactive products too, so it asks for every status (F07).
+        var product = await _apiClient.GetProductAsync(productId, includeAllStatuses: true);
+        if (product == null) return NotFound();
+        return Ok(product);
+    }
+
+    /// <summary>
+    /// Creates a new product
+    /// </summary>
+    [HttpPost("products")]
+    [Authorize(Policy = CommerceAccess.Content)]
+    [ProducesResponseType(typeof(Product), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> CreateProduct([FromBody] CreateProductRequest request)
+    {
+        if (request == null)
+            return BadRequest("Product data is required");
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest("Product name is required");
+
+        var hasVariants = request.HasVariants ?? false;
+
+        if (!hasVariants && string.IsNullOrWhiteSpace(request.Sku))
+            return BadRequest("SKU is required");
+
+        if (!hasVariants && (request.Price == null || request.Price < 0))
+            return BadRequest("Valid price is required");
+
+        // When the product picker posts its node key, resolve categoryId + market from the
+        // parent node the same way products-for-node does, so "create" and "list" always
+        // agree (a category whose storeId differs from the global default market would
+        // otherwise create the product in a market the picker never lists).
+        // Prefer the categoryId/marketId the picker captured from products-for-node (the exact
+        // context the visible product list came from). Only re-resolve from the node key as a
+        // fallback — that path drifts because ctx.unique is unreliable (umbraco/Umbraco-CMS#19213).
+        var categoryId = request.CategoryId;
+        var marketId = request.MarketId;
+        if (string.IsNullOrEmpty(categoryId) && request.NodeKey.HasValue)
+        {
+            var content = _contentService.GetById(request.NodeKey.Value);
+            var parent = content == null ? null : _contentService.GetParent(content);
+            if (parent != null)
+            {
+                var settings = await _settingsService.GetSettingsAsync();
+                categoryId = GetValueWithAncestorFallback(parent, settings?.CategoryIdPropertyAlias ?? "categoryId");
+                marketId ??= GetValueWithAncestorFallback(parent, settings?.StoreIdPropertyAlias ?? "storeId");
+            }
+        }
+
+        var product = new Product
+        {
+            Name = request.Name,
+            Sku = request.Sku,
+            Price = request.Price ?? 0,
+            SalePrice = request.SalePrice,
+            StockQuantity = request.StockQuantity ?? 0,
+            Status = request.Status ?? "active",
+            Description = request.Description,
+            // Populate the CategoryIds collection (not just the legacy singular CategoryId): the
+            // API filters the product list by CategoryIds, and because the DTO serializes
+            // categoryId before categoryIds[], a trailing empty categoryIds[] would otherwise wipe
+            // the value the categoryId setter added on the API side — leaving the product unlisted.
+            CategoryIds = string.IsNullOrEmpty(categoryId) ? new List<string>() : new List<string> { categoryId },
+            HasVariants = hasVariants,
+            VariantOptions = request.VariantOptions,
+            Variants = request.Variants,
+            VersionCreatedBy = CurrentAuthor(),
+            Images = request.Images ?? new List<ProductImage>(),
+            Highlights = request.Highlights ?? new List<string>(),
+            LeasingFactor = request.LeasingFactor,
+            HidePrice = request.HidePrice ?? false,
+            HiddenPriceDescription = request.HiddenPriceDescription,
+            SeoTitle = request.SeoTitle,
+            SeoDescription = request.SeoDescription,
+        };
+
+        var (created, error) = await _apiClient.CreateProductAsync(product, marketId);
+        if (created == null)
+            return BadRequest(error ?? "Failed to create product. Check that the Freestore API is running.");
+
+        return StatusCode(StatusCodes.Status201Created, created);
+    }
+}
+
+/// <summary>
+/// DTO for the effective-store lookup
+/// </summary>
+public class EffectiveStoreDto
+{
+    public string? StoreId { get; set; }
+}
+
+/// <summary>
+/// DTO for product update requests
+/// </summary>
+public class UpdateProductRequest
+{
+    public Product Product { get; set; } = null!;
+    public string? ChangeNotes { get; set; }
+}
+
+/// <summary>
+/// DTO for category creation from the picker's inline create popup.
+/// </summary>
+public class CreateCategoryRequest
+{
+    public string? Name { get; set; }
+    public string? ParentId { get; set; }
+    /// <summary>Market the picker resolved (storeId) — the category is created in this market.</summary>
+    public string? MarketId { get; set; }
+}
+
+/// <summary>
+/// DTO for product creation — all nullable to avoid implicit [Required] from NRT + [ApiController]
+/// </summary>
+public class CreateProductRequest
+{
+    public string? Name { get; set; }
+    public string? Sku { get; set; }
+    /// <summary>categoryId the picker captured from products-for-node — used verbatim so the created product lands in the listed category.</summary>
+    public string? MarketId { get; set; }
+    /// <summary>Picker's own node key — fallback to resolve categoryId + market server-side when not supplied explicitly.</summary>
+    public Guid? NodeKey { get; set; }
+    public decimal? Price { get; set; }
+    public int? StockQuantity { get; set; }
+    public string? Status { get; set; }
+    public string? Description { get; set; }
+    public string? CategoryId { get; set; }
+    public List<ProductImage>? Images { get; set; }
+    public bool? HasVariants { get; set; }
+    public List<VariantOption>? VariantOptions { get; set; }
+    public List<ProductVariant>? Variants { get; set; }
+    public decimal? SalePrice { get; set; }
+    public List<string>? Highlights { get; set; }
+    public decimal? LeasingFactor { get; set; }
+    public bool? HidePrice { get; set; }
+    public string? HiddenPriceDescription { get; set; }
+    public string? SeoTitle { get; set; }
+    public string? SeoDescription { get; set; }
+}

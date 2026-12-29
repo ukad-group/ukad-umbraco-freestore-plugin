@@ -1,0 +1,44 @@
+{
+  "$schema": "https://marketplace.umbraco.com/umbraco-marketplace-schema.json",
+  "AuthorDetails": {
+    "Name": "UKAD",
+    "Url": "https://ukad-group.com"
+  },
+  "Category": "Commerce",
+  "DocumentationUrl": "https://github.com/ukad-group/ukad-umbraco-freestore-plugin/blob/main/umbraco/plugin/Ukad.Freestore/README.md",
+  "IssueTrackerUrl": "https://github.com/ukad-group/ukad-umbraco-freestore-plugin/issues",
+  "LicenseTypes": [
+    "Free"
+  ],
+  "PackageType": "Package",
+  "Screenshots": [
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/ukad-group/ukad-umbraco-freestore-plugin/main/umbraco/docs/marketplace/01-orders.png",
+      "Caption": "Orders for each store, with order status, payment status and advanced filters"
+    },
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/ukad-group/ukad-umbraco-freestore-plugin/main/umbraco/docs/marketplace/02-product-editor.png",
+      "Caption": "The eCommerce tab: edit the linked product without leaving the content page"
+    },
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/ukad-group/ukad-umbraco-freestore-plugin/main/umbraco/docs/marketplace/03-product-variants.png",
+      "Caption": "Product variants, each with its own SKU, price and stock"
+    },
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/ukad-group/ukad-umbraco-freestore-plugin/main/umbraco/docs/marketplace/04-store-options.png",
+      "Caption": "Per-store options: currencies, countries, order statuses, payment providers, attributes and tax classes"
+    },
+    {
+      "ImageUrl": "https://raw.githubusercontent.com/ukad-group/ukad-umbraco-freestore-plugin/main/umbraco/docs/marketplace/05-freestore-settings.png",
+      "Caption": "Connect the site to your own Freestore API instance"
+    }
+  ],
+  "Tags": [
+    "ecommerce",
+    "commerce",
+    "headless",
+    "orders",
+    "product catalog",
+    "store"
+  ]
+}

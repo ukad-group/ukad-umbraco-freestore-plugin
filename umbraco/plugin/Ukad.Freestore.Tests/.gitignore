@@ -1,0 +1,4 @@
+# Written into this folder by the Umbraco build targets because the project references the plugin
+appsettings-schema.json
+appsettings-schema.Umbraco.Cms.json
+umbraco-package-schema.json

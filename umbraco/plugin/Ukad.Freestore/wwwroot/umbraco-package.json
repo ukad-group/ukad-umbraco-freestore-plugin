@@ -1,0 +1,147 @@
+{
+  "$schema": "../../umbraco-package-schema.json",
+  "name": "Freestore for Umbraco",
+  "version": "1.0.0",
+  "extensions": [
+    {
+      "type": "section",
+      "alias": "freestore.section",
+      "name": "Freestore Section",
+      "weight": 200,
+      "meta": {
+        "label": "Freestore",
+        "pathname": "freestore"
+      }
+    },
+    {
+      "type": "dashboard",
+      "alias": "freestore.dashboard.orders",
+      "name": "Freestore Orders Dashboard",
+      "element": "/App_Plugins/Freestore/components/commerce-admin/commerce-admin-dashboard.js",
+      "weight": 100,
+      "meta": {
+        "label": "Orders",
+        "pathname": "orders"
+      },
+      "conditions": [
+        {
+          "alias": "Umb.Condition.SectionAlias",
+          "match": "freestore.section"
+        }
+      ]
+    },
+    {
+      "type": "dashboard",
+      "alias": "freestore.settings",
+      "name": "Freestore Settings",
+      "element": "/App_Plugins/Freestore/components/settings/settings-dashboard.js",
+      "weight": 100,
+      "meta": {
+        "label": "Freestore Settings",
+        "pathname": "freestore-settings"
+      },
+      "conditions": [
+        {
+          "alias": "Umb.Condition.SectionAlias",
+          "match": "Umb.Section.Settings"
+        }
+      ]
+    },
+    {
+      "type": "propertyEditorUi",
+      "alias": "Freestore.PropertyEditorUi.CategoryPicker",
+      "name": "Freestore Category Picker",
+      "element": "/App_Plugins/Freestore/components/propertyEditors/category-picker.js",
+      "meta": {
+        "label": "Category Picker",
+        "icon": "icon-folder",
+        "group": "freestore",
+        "propertyEditorSchemaAlias": "Umbraco.Plain.String"
+      }
+    },
+    {
+      "type": "propertyEditorUi",
+      "alias": "Freestore.PropertyEditorUi.StorePicker",
+      "name": "Freestore Store Picker",
+      "element": "/App_Plugins/Freestore/components/propertyEditors/store-picker.js",
+      "meta": {
+        "label": "Store Picker",
+        "icon": "icon-shopping-basket",
+        "group": "freestore",
+        "propertyEditorSchemaAlias": "Umbraco.Plain.String"
+      }
+    },
+    {
+      "type": "propertyEditorUi",
+      "alias": "Freestore.PropertyEditorUi.ProductPicker",
+      "name": "Freestore Product Picker",
+      "element": "/App_Plugins/Freestore/components/propertyEditors/product-picker.js",
+      "meta": {
+        "label": "Product Picker",
+        "icon": "icon-box",
+        "group": "freestore",
+        "propertyEditorSchemaAlias": "Umbraco.Plain.String"
+      }
+    },
+    {
+      "type": "propertyEditorUi",
+      "alias": "Freestore.PropertyEditorUi.CategoryConfigPicker",
+      "name": "Freestore Category Config Picker",
+      "element": "/App_Plugins/Freestore/components/propertyEditors/category-config-picker.js",
+      "meta": {
+        "label": "Category (config)",
+        "icon": "icon-folder",
+        "group": "freestore"
+      }
+    },
+    {
+      "type": "propertyEditorUi",
+      "alias": "Freestore.PropertyEditorUi.ProductsByCategoryPicker",
+      "name": "Freestore Products By Category Picker",
+      "element": "/App_Plugins/Freestore/components/propertyEditors/products-by-category-picker.js",
+      "meta": {
+        "label": "Products By Category",
+        "icon": "icon-box",
+        "group": "freestore",
+        "propertyEditorSchemaAlias": "Umbraco.Plain.Json",
+        "settings": {
+          "properties": [
+            {
+              "alias": "category",
+              "label": "Category",
+              "description": "Products offered by this picker are filtered to this commerce category.",
+              "propertyEditorUiAlias": "Freestore.PropertyEditorUi.CategoryConfigPicker"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "condition",
+      "alias": "Freestore.Condition.IsProductPage",
+      "name": "eCommerce: Is Product Page",
+      "api": "/App_Plugins/Freestore/components/conditions/is-product-page.condition.js"
+    },
+    {
+      "type": "workspaceView",
+      "alias": "freestore.workspaceView.products",
+      "name": "eCommerce Products View",
+      "element": "/App_Plugins/Freestore/components/workspaceViews/products-workspace-view.js",
+      "weight": -200,
+      "meta": {
+        "label": "eCommerce",
+        "pathname": "ecommerce",
+        "icon": "icon-shopping-basket"
+      },
+      "conditions": [
+        {
+          "alias": "Umb.Condition.WorkspaceAlias",
+          "match": "Umb.Workspace.Document"
+        },
+        {
+          "alias": "Freestore.Condition.IsProductPage"
+        }
+      ]
+    }
+  ]
+}

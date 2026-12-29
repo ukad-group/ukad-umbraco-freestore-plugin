@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+    <RootNamespace>Freestore.Api</RootNamespace>
+    <AssemblyName>Freestore.Api</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+    <!-- Pinned: 3.2 and later stop a Release build without a Six Labors license key. The known 3.1.12
+         vulnerabilities (TIFF decoder, ICC profiles) are out of reach because FilesController decodes only
+         jpg/png/gif/webp and skips metadata (ResizeDecoderOptions). Don't let Dependabot bump it. -->
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.19.2" />
+    <!-- Security pin: the token packages above bring 10.0.2, which NuGet audit flags (GHSA-jhxf-6qff-p2jg). Drop it
+         once they resolve 10.0.16 or later on their own. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Freestore.Data\Freestore.Data.csproj" />
+    <ProjectReference Include="..\Freestore.Payment\Freestore.Payment.csproj" />
+  </ItemGroup>
+
+</Project>

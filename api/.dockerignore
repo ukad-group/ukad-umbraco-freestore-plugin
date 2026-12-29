@@ -1,0 +1,9 @@
+**/.git
+**/bin
+**/obj
+**/.vs
+**/freestore.db
+**/freestore.db-*
+**/uploads
+**/*.user
+**/Freestore.Api.Tests

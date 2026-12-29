@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- Package Info -->
+    <PackageId>Ukad.Freestore</PackageId>
+    <Version>1.0.0</Version>
+    <Title>Freestore for Umbraco</Title>
+    <Authors>UKAD</Authors>
+    <Copyright>Copyright (c) UKAD 2026</Copyright>
+    <!-- Rewrite for every release: nuget.org shows it on the version's page, and it can't be changed once published -->
+    <PackageReleaseNotes>First stable release of Freestore for Umbraco 17: the Freestore section (orders, carts, discounts, analytics, store options), product and category pickers, the product editing tab, product URL routing and the typed API client for storefronts. Since the 1.6.21 previews: a page in the content tree always wins over a product with the same URL segment, and Analytics counts every order of the store, with revenue from completed orders only (needs an API with GET /api/v1/orders/stats). The previews were numbered 1.6.21-rc.1 and rc.2; this release starts the public numbering at 1.0.0.</PackageReleaseNotes>
+    <Description>Freestore - free eCommerce plugin for Umbraco. Run your shop from Umbraco 17 on top of the Freestore API. Adds a Freestore section (orders, carts, discounts, store options), product and category pickers, a product editing tab, product URL routing and a typed API client for your storefront.</Description>
+    <!-- umbraco-marketplace is what makes Marketplace list the package -->
+    <PackageTags>umbraco-marketplace;umbraco;ecommerce;headless;commerce</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ukad-group/ukad-umbraco-freestore-plugin</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ukad-group/ukad-umbraco-freestore-plugin</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Marketplace shows the icon from the published package, and a published version can't be given another one -->
+    <PackageIcon>icon.png</PackageIcon>
+
+    <!-- Umbraco Plugin Settings -->
+    <ContentTargetFolders>.</ContentTargetFolders>
+    <StaticWebAssetBasePath>/App_Plugins/Freestore</StaticWebAssetBasePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Only the Umbraco packages the plugin uses (F18), not the Umbraco.Cms metapackage, which would add a
+         database provider, the Delivery API, Examine and the rest to every site that installs this. Web.Common
+         brings Core and Infrastructure; Api.Management brings Api.Common.
+         Marketplace takes the supported Umbraco range from these: 17.8.2 (the audited minimum, F18) up to,
+         but not including, 18. A bare "17.8.2" would mean "or higher", i.e. Umbraco 18 and beyond. -->
+    <PackageReference Include="Umbraco.Cms.Web.Common" Version="[17.8.2,18.0.0)" />
+    <PackageReference Include="Umbraco.Cms.Api.Management" Version="[17.8.2,18.0.0)" />
+    <!-- No Azure SDK here: Azure Blob Storage photos are the separate Ukad.Freestore.AzureBlob package, so a site
+         that keeps photos in the media library does not carry it. CI fails the pack if Azure.* comes back. -->
+
+    <!-- Security pin (F18). .NET's fix for CVE-2026-128145 (DoS, December 2026) is in 10.0.16, and no Umbraco 17
+         release brings it yet: 17.9.0 still resolves Microsoft.Bcl.Cryptography 10.0.2. It is not part of the
+         shared framework, so it is referenced here and every site that installs the package gets the fixed one.
+         Drop it once the minimum Umbraco version resolves 10.0.16 or later on its own. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The plugin is ASP.NET Core code. Declaring the shared framework also lets NuGet drop the packages it
+         already provides, as it does in a site: Microsoft.Extensions.Identity.Core (CVE-2026-136581) then comes
+         from the runtime, which must be 10.0.16 or later, instead of the 10.0.12 package Umbraco references. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- wwwroot content is automatically included by the SDK -->
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+
+    <!-- ContentTargetFolders="." would otherwise put these editor-schema files (~590 KB) in the package root -->
+    <Content Update="appsettings-schema.Umbraco.Cms.json" Pack="false" />
+    <Content Update="appsettings-schema.json" Pack="false" />
+    <Content Update="umbraco-package-schema.json" Pack="false" />
+  </ItemGroup>
+
+</Project>

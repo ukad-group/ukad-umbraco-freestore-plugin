@@ -1,0 +1,213 @@
+﻿@using Ukad.Freestore.Demo.Controllers
+@using Umbraco.Cms.Core.Models.PublishedContent
+@using Microsoft.AspNetCore.Mvc.ViewFeatures
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<CategoryPageViewModel>
+@inject Ukad.Freestore.Services.IProductImageUrlHelper ProductImages
+@inject Ukad.Freestore.Demo.Services.StorePriceFormatter PriceFormatter
+@{
+    Layout = "master.cshtml";
+    ViewData["Title"] = Model.CategoryName ?? "Products";
+    var prices = await PriceFormatter.ForStoreAsync(Ukad.Freestore.Demo.Services.StoreContext.Resolve(Model));
+}
+
+<div class="container my-4">
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert alert-danger">
+            <i class="bi bi-exclamation-triangle"></i> @Model.ErrorMessage
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            <!-- Category Navigation Sidebar -->
+            <div class="col-md-3 mb-4">
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Categories</h5>
+                    </div>
+                    <div class="list-group list-group-flush">
+                        @{
+                            // Build path to current page for expand/collapse
+                            var currentPath = new List<int>();
+                            var current = Model as Umbraco.Cms.Core.Models.PublishedContent.IPublishedContent;
+                            while (current != null)
+                            {
+                                currentPath.Add(current.Id);
+                                current = current.Parent();
+                            }
+                        }
+
+                        @if (Model.RootCategoryPages.Any())
+                        {
+                            ViewBag.CurrentPageId = Model.Id;
+                            ViewBag.CurrentPath = currentPath;
+
+                            <ul class="list-group list-group-flush">
+                                @foreach (var rootCategory in Model.RootCategoryPages)
+                                {
+                                    @await Html.PartialAsync("CategoryTree", rootCategory)
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            <div class="p-3 text-muted">
+                                <i class="bi bi-info-circle"></i> No categories found
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Products Section -->
+            <div class="col-md-9">
+                <!-- Page Header -->
+                <div class="mb-4">
+                    <h1>@Model.CategoryName</h1>
+                    <p class="text-muted">@Model.TotalProducts products found</p>
+                </div>
+
+                <!-- Products Grid -->
+                @if (Model.Products.Any())
+                {
+                    <div class="row g-4">
+                        @foreach (var product in Model.Products)
+                        {
+                            <div class="col-md-6 col-lg-4 col-xl-3">
+                                <div class="card h-100 hover-shadow">
+                                    @{
+                                        var thumb = product.Images != null && product.Images.Any() ? product.Images.First() : null;
+                                        var thumbnailUrl = thumb != null
+                                            ? ProductImages.CropUrl(thumb)
+                                            : "https://via.placeholder.com/300x300?text=" + Uri.EscapeDataString(product.Name ?? "Product");
+                                        var thumbAlt = thumb?.AltText ?? product.Name;
+                                        var thumbFocal = thumb?.FocalPoint == null ? "" : $"object-position:{(thumb.FocalPoint.Left * 100).ToString(System.Globalization.CultureInfo.InvariantCulture)}% {(thumb.FocalPoint.Top * 100).ToString(System.Globalization.CultureInfo.InvariantCulture)}%;";
+                                    }
+                                    @{
+                                        var productSlug = !string.IsNullOrEmpty(product.Slug) ? product.Slug : product.Id;
+                                        string? productUrl = null;
+
+                                        // If current page has a category, use it
+                                        if (!string.IsNullOrEmpty(Model.CategoryId))
+                                        {
+                                            productUrl = $"{Model.Url().TrimEnd('/')}/{productSlug}";
+                                        }
+                                        // Otherwise, find the first category page that matches this product's categoryId
+                                        else if (!string.IsNullOrEmpty(product.CategoryId))
+                                        {
+                                            // Search all category pages for one with matching categoryId
+                                            var matchingCategoryPage = Model.Root().DescendantsOrSelf()
+                                                .FirstOrDefault(x => x.ContentType.Alias == "categoryPage" &&
+                                                                     x.Value<string>("categoryId") == product.CategoryId);
+
+                                            if (matchingCategoryPage != null)
+                                            {
+                                                productUrl = $"{matchingCategoryPage.Url().TrimEnd('/')}/{productSlug}";
+                                            }
+                                            else
+                                            {
+                                                // Fallback: No matching Umbraco category page found
+                                                // Try to find ANY category page as fallback
+                                                var anyCategoryPage = Model.Root().DescendantsOrSelf()
+                                                    .FirstOrDefault(x => x.ContentType.Alias == "categoryPage");
+                                                
+                                                if (anyCategoryPage != null)
+                                                {
+                                                    productUrl = $"{anyCategoryPage.Url().TrimEnd('/')}/{productSlug}";
+                                                }
+                                            }
+                                        }
+                                        
+                                        // Debug: Show if product has no URL
+                                        if (productUrl == null)
+                                        {
+                                            var debugInfo = $"Product: {product.Name}, CategoryId: {product.CategoryId ?? "null"}, Slug: {productSlug}";
+                                            // This will show in HTML source for debugging
+                                            <!-- @debugInfo -->
+                                        }
+                                    }
+                                    @if (productUrl != null)
+                                    {
+                                        <a href="@productUrl">
+                                            <img src="@thumbnailUrl"
+                                                 class="card-img-top"
+                                                 alt="@thumbAlt"
+                                                 style="height: 200px; object-fit: cover; @thumbFocal">
+                                        </a>
+                                    }
+                                    else
+                                    {
+                                        <img src="@thumbnailUrl"
+                                             class="card-img-top"
+                                             alt="@thumbAlt"
+                                             style="height: 200px; object-fit: cover; @thumbFocal">
+                                    }
+                                    <div class="card-body d-flex flex-column">
+                                        <h5 class="card-title">
+                                            @if (productUrl != null)
+                                            {
+                                                <a href="@productUrl" class="text-decoration-none text-dark">
+                                                    @product.Name
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <span>@product.Name</span>
+                                            }
+                                        </h5>
+                                        @if (!string.IsNullOrEmpty(product.Description))
+                                        {
+                                            <p class="card-text text-muted small flex-grow-1">
+                                                @(product.Description.Length > 100 ? product.Description.Substring(0, 100) + "..." : product.Description)
+                                            </p>
+                                        }
+                                        @{
+                                            // A product sold in variants keeps its prices and stock on the variants
+                                            // (its own Price and StockQuantity are empty), as on the product page.
+                                            var variants = product.HasVariants && product.Variants is { Count: > 0 } ? product.Variants : null;
+                                            var lowestPrice = variants?.Min(v => v.SalePrice ?? v.Price);
+                                            var highestPrice = variants?.Max(v => v.SalePrice ?? v.Price);
+                                            var stock = variants?.Sum(v => v.StockQuantity) ?? product.StockQuantity ?? 0;
+                                        }
+                                        <div class="d-flex justify-content-between align-items-center mt-2">
+                                            @if (lowestPrice.HasValue)
+                                            {
+                                                <span class="h5 mb-0 text-primary">
+                                                    @if (lowestPrice != highestPrice)
+                                                    {
+                                                        <small class="d-block fs-6 fw-normal text-muted">From</small>
+                                                    }
+                                                    @prices.Format(lowestPrice.Value)
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="h5 mb-0 text-primary">@prices.Format(product.Price ?? 0)</span>
+                                            }
+
+                                            @if (stock > 0)
+                                            {
+                                                <span class="badge bg-success">In Stock (@stock)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-danger">Out of Stock</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="alert alert-info">
+                        <i class="bi bi-info-circle"></i> No products found in this category.
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>

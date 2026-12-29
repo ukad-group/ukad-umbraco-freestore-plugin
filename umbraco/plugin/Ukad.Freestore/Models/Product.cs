@@ -1,0 +1,75 @@
+using System.Text.Json.Serialization;
+
+namespace Ukad.Freestore.Models;
+
+/// <summary>
+/// Product DTO from the Freestore API
+/// </summary>
+public class Product
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string? Slug { get; set; }
+    public string? Description { get; set; }
+
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal? Price { get; set; }
+
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal? SalePrice { get; set; }
+
+    public string? CategoryId { get; set; }
+    public List<string> CategoryIds { get; set; } = new();
+
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public int? StockQuantity { get; set; }
+
+    public List<ProductImage> Images { get; set; } = new();
+    public List<CustomProperty>? CustomProperties { get; set; }
+    public List<string> Highlights { get; set; } = new();
+
+    [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+    public decimal? LeasingFactor { get; set; }
+    public bool HidePrice { get; set; } = false;
+    public string? HiddenPriceDescription { get; set; }
+    public string? SeoTitle { get; set; }
+    public string? SeoDescription { get; set; }
+
+    // Product metadata
+    public string? Sku { get; set; }
+    public string Status { get; set; } = "active";
+
+    /// <summary>
+    /// Whether the product may be shown on a public page (F07): only an <c>active</c> one may. A draft, inactive or deleted
+    /// product is what the backoffice edits, not what a visitor sees, whatever the API chose to return.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsActive => string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase);
+    public string Currency { get; set; } = "USD";
+
+    // Variant support
+    public bool HasVariants { get; set; } = false;
+    public List<VariantOption>? VariantOptions { get; set; }
+    public List<ProductVariant>? Variants { get; set; }
+
+    // Versioning fields
+    public int Version { get; set; } = 1;
+    public bool IsCurrentVersion { get; set; } = true;
+    [JsonConverter(typeof(FlexibleDateTimeConverter))]
+    public DateTime? VersionCreatedAt { get; set; }
+    public string? VersionCreatedBy { get; set; }
+    public string? ChangeNotes { get; set; }
+
+    // Timestamps
+    [JsonConverter(typeof(FlexibleDateTimeConverter))]
+    public DateTime? CreatedAt { get; set; }
+    [JsonConverter(typeof(FlexibleDateTimeConverter))]
+    public DateTime? UpdatedAt { get; set; }
+}
+
+public class CustomProperty
+{
+    public string Name { get; set; } = string.Empty;
+    public string Value { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+}
