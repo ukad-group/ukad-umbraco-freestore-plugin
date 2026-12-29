@@ -7,12 +7,12 @@
 
     <!-- Package Info -->
     <PackageId>Ukad.Freestore</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Title>Freestore for Umbraco</Title>
     <Authors>UKAD</Authors>
     <Copyright>Copyright (c) UKAD 2026</Copyright>
     <!-- Rewrite for every release: nuget.org shows it on the version's page, and it can't be changed once published -->
-    <PackageReleaseNotes>First stable release of Freestore for Umbraco 17: the Freestore section (orders, carts, discounts, analytics, store options), product and category pickers, the product editing tab, product URL routing and the typed API client for storefronts. Since the 1.6.21 previews: a page in the content tree always wins over a product with the same URL segment, and Analytics counts every order of the store, with revenue from completed orders only (needs an API with GET /api/v1/orders/stats). The previews were numbered 1.6.21-rc.1 and rc.2; this release starts the public numbering at 1.0.0.</PackageReleaseNotes>
+    <PackageReleaseNotes>The source code is now public at https://github.com/ukad-group/ukad-umbraco-freestore-plugin, and the package's project, documentation and issue links point there. The README also explains how to create the first category and product in a new store. No changes to the plugin itself since 1.0.0, so updating needs no other steps.</PackageReleaseNotes>
     <Description>Freestore - free eCommerce plugin for Umbraco. Run your shop from Umbraco 17 on top of the Freestore API. Adds a Freestore section (orders, carts, discounts, store options), product and category pickers, a product editing tab, product URL routing and a typed API client for your storefront.</Description>
     <!-- umbraco-marketplace is what makes Marketplace list the package -->
     <PackageTags>umbraco-marketplace;umbraco;ecommerce;headless;commerce</PackageTags>
