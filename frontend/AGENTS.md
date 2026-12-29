@@ -18,7 +18,7 @@ Claude Code supports `/ctx-*` commands; Codex should open the matching `.claude/
 ## Tech Stack
 
 - React 18 + TypeScript 5 + Vite 5
-- React Router 6 (routing)
+- React Router 7 (routing)
 - Zustand 4 (state, localStorage persistence)
 - TanStack Query v5 (data fetching/caching)
 - Tailwind CSS + Headless UI (styling)
