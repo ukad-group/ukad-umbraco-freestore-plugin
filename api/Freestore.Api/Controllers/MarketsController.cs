@@ -246,6 +246,7 @@ public class MarketsController : ControllerBase
     }
 
     [HttpPut("{id}/shipping-methods")]
+    [Authorize(Policy = "AdminOrApiKey")]
     public ActionResult UpdateShippingMethods(string id, [FromBody] UpdateShippingMethodsRequest request)
     {
         var market = FindMarket(id);
